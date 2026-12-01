@@ -1,0 +1,10 @@
+{
+  "unique_intervals": 49,
+  "intervals_with_actual": 47,
+  "forecast_mae_gco2_kwh": 8.02127659574468,
+  "latest": {
+    "from": "2026-12-01T18:00:00+00:00",
+    "forecast": 144,
+    "actual": null
+  }
+}
