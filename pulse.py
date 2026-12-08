@@ -1,5 +1,6 @@
 """Route live GB carbon-intensity observations through Apache Kafka to SQLite."""
 import argparse
+import hashlib
 import json
 import logging
 import os
@@ -13,11 +14,13 @@ from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
 from confluent_kafka.admin import AdminClient, NewTopic
 
 API = 'https://api.carbonintensity.org.uk/intensity'
-TOPIC = 'gb.carbon.intensity.v1'
+TOPIC = os.getenv('GRID_PULSE_TOPIC', 'gb.carbon.intensity.v1')
 UTC = timezone.utc
 
 
 def timestamp(value):
+    if not isinstance(value, str):
+        raise ValueError('Expected a timestamp string')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
     if parsed.utcoffset() is None:
         raise ValueError('Expected a timezone-aware timestamp')
@@ -101,6 +104,10 @@ def connect(path):
     db.execute('''CREATE TABLE IF NOT EXISTS intervals(
         starts TEXT PRIMARY KEY, ends TEXT NOT NULL, fetched_at TEXT NOT NULL,
         forecast INTEGER NOT NULL, actual INTEGER)''')
+    db.execute('''CREATE TABLE IF NOT EXISTS quarantine(
+        topic TEXT NOT NULL, partition_id INTEGER NOT NULL, offset_id INTEGER NOT NULL,
+        reason TEXT NOT NULL, payload_hash TEXT NOT NULL,
+        PRIMARY KEY(topic, partition_id, offset_id))''')
     db.commit()
     return db
 
@@ -136,11 +143,14 @@ def consume(broker, db, group, once):
                 continue
             if message.error():
                 raise KafkaException(message.error())
-            # Leave a malformed record uncommitted so the operator can inspect it.
             try:
                 store(db, json.loads(message.value()), message.key().decode())
             except (TypeError, ValueError, KeyError, AttributeError) as exc:
-                raise ValueError(f'Invalid event at {message.partition()}:{message.offset()}') from exc
+                with db:
+                    db.execute('INSERT OR IGNORE INTO quarantine VALUES (?, ?, ?, ?, ?)',
+                               (message.topic(), message.partition(), message.offset(),
+                                type(exc).__name__, hashlib.sha256(message.value() or b'').hexdigest()))
+                logging.warning('Quarantined invalid event at %s:%s', message.partition(), message.offset())
             for offset in consumer.commit(message=message, asynchronous=False):
                 if offset.error:
                     raise KafkaException(offset.error)

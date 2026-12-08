@@ -1,4 +1,7 @@
+import json
+import sqlite3
 import unittest
+from unittest.mock import Mock, patch
 from contextlib import closing
 from datetime import datetime, timedelta
 
@@ -31,3 +34,20 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(db.execute('SELECT forecast, actual FROM intervals').fetchall(), [(151, 150)])
             with self.assertRaises(ValueError):
                 pulse.store(db, row, 'wrong-key')
+
+
+    def test_database_failure_does_not_commit_offset(self):
+        row = pulse.validate(self.observation, self.now)
+        message = Mock()
+        message.error.return_value = None
+        message.key.return_value = row['from'].encode()
+        message.value.return_value = json.dumps(row).encode()
+        db = pulse.connect(':memory:')
+        db.close()
+        with patch('pulse.Consumer') as constructor:
+            consumer = constructor.return_value
+            consumer.poll.return_value = message
+            with self.assertRaises(sqlite3.ProgrammingError):
+                pulse.consume('unused', db, 'test', once=True)
+            consumer.commit.assert_not_called()
+            consumer.close.assert_called_once()
