@@ -1,0 +1,77 @@
+Tue Dec  8 01:13:56 UTC 2026
+05b819ee860624e73f6416f9ef819dee99e78f9d
+Isolated topic: java-quarantine-1796692436
+java-quarantine-1796692436
+Broker acknowledged 49 unique live inputs and 1 deliberately malformed record; malformed record preceded the valid batch.
+Running Java consumer, group java-quarantine-1796692436-first
+[INFO] Scanning for projects...
+[INFO]
+[INFO] ---------------< uk.gridpulse:grid-pulse-java-consumer >----------------
+[INFO] Building grid-pulse-java-consumer 1.0.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.3.1:resources (default-resources) @ grid-pulse-java-consumer ---
+[INFO] skip non existing resourceDirectory /workspace/kafka-grid-pulse-uk/java-consumer/src/main/resources
+[INFO]
+[INFO] --- compiler:3.14.1:compile (default-compile) @ grid-pulse-java-consumer ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- exec:3.6.2:java (default-cli) @ grid-pulse-java-consumer ---
+SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+SLF4J: Defaulting to no-operation (NOP) logger implementation
+SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+Quarantined record at java-quarantine-1796692436-0:0
+Acknowledged 49 valid and 1 quarantined records
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  16.075 s
+[INFO] Finished at: 2026-12-08T01:14:17Z
+[INFO] ------------------------------------------------------------------------
+{"unique_intervals": 49, "observed_values": 48, "quarantine": [["java-quarantine-1796692436", 0, 0, "JsonParseException", "0c21a879c732a67910d80988df4919d794f6a070aab610ef865032a28046b021"]], "snapshot_sha256": "cc3a2afb950ec8dbd17f724baa4d3bfc5c645cd6a0e91a8ce2013fcc331feb60"}
+Running Java consumer, group java-quarantine-1796692436-replay
+[INFO] Scanning for projects...
+[INFO]
+[INFO] ---------------< uk.gridpulse:grid-pulse-java-consumer >----------------
+[INFO] Building grid-pulse-java-consumer 1.0.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- resources:3.3.1:resources (default-resources) @ grid-pulse-java-consumer ---
+[INFO] skip non existing resourceDirectory /workspace/kafka-grid-pulse-uk/java-consumer/src/main/resources
+[INFO]
+[INFO] --- compiler:3.14.1:compile (default-compile) @ grid-pulse-java-consumer ---
+[INFO] Nothing to compile - all classes are up to date.
+[INFO]
+[INFO] --- exec:3.6.2:java (default-cli) @ grid-pulse-java-consumer ---
+SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+SLF4J: Defaulting to no-operation (NOP) logger implementation
+SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+Quarantined record at java-quarantine-1796692436-0:0
+Acknowledged 49 valid and 1 quarantined records
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  16.143 s
+[INFO] Finished at: 2026-12-08T01:14:35Z
+[INFO] ------------------------------------------------------------------------
+{"unique_intervals": 49, "observed_values": 48, "quarantine": [["java-quarantine-1796692436", 0, 0, "JsonParseException", "0c21a879c732a67910d80988df4919d794f6a070aab610ef865032a28046b021"]], "snapshot_sha256": "cc3a2afb950ec8dbd17f724baa4d3bfc5c645cd6a0e91a8ce2013fcc331feb60"}
+first: verified committed next offset 50 on partition 0.
+replay: verified committed next offset 50 on partition 0.
+PASS: Java quarantine persisted once; all 49 unique live rows survived; logical SQLite contents unchanged on replay.
+
+Post-replay SQLite checks (read-only)
+SQL> select count(*) from intervals;
+49
+SQL> select count(*) from quarantine;
+1
+SQL> select count(*) from (select starts from intervals group by starts having count(*)>1);
+0
+Java quarantine row: topic=java-quarantine-1796692436, partition=0, offset=0
+Quarantine rows: 1 after the first run, 1 after replay.
+
+Separate Python consumer metadata check on the same isolated Kafka topic
+WARNING Quarantined invalid event at 0:0
+INFO Committed 50 Kafka records
+Python quarantine row: topic=java-quarantine-1796692436, partition=0, offset=0
