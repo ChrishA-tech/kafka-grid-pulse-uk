@@ -56,3 +56,21 @@ On 8 December 2026 UTC, the live integration check delivered 49 half-hour interv
 The test injected one malformed event into an isolated Kafka topic before ingesting live data. The event was quarantined, and replay with a new consumer group left both the valid interval count and quarantine count unchanged. The test also checked invalid input and missing or stale readiness. A separate unit test forces a SQLite write failure and verifies that no Kafka offset is committed.
 
 Run `python verify_live.py` against a local Kafka broker to reproduce the integration checks with the current feed. It creates an isolated test topic. [Recorded results](evidence/live-resilience-2026-12-08.json)
+
+## Java consumer
+
+The repository also includes a Java 17+ consumer using the Apache Kafka Java client, Jackson, and SQLite JDBC. It accepts the same records as the Python consumer and uses the same SQLite schema. For side-by-side testing, give the Java consumer its own database and Kafka group.
+
+With the existing local Kafka broker running, initialise the topic and send live readings with the Python producer. Then run the Java tests and consume the records:
+
+```sh
+python pulse.py init
+python pulse.py produce --once --lookback-hours 24
+mvn -f java-consumer/pom.xml test
+mvn -f java-consumer/pom.xml compile exec:java -Dexec.args=--once
+python pulse.py --db grid-pulse-java.sqlite summary
+```
+
+Omit `-Dexec.args=--once` for continuous mode. `KAFKA_BOOTSTRAP_SERVERS`, `GRID_PULSE_TOPIC`, `GRID_PULSE_GROUP`, and `GRID_PULSE_DB` configure the broker, topic, consumer group, and sink. A fresh group replays retained events. The existing group resumes from its committed offsets.
+
+Each record is written to SQLite or quarantined before the Java consumer synchronously commits the next offset for that partition. A database failure aborts processing before acknowledgement. If SQLite commits and Kafka acknowledgement fails, replay is safe because intervals and quarantine records have stable keys.
