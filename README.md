@@ -1,35 +1,58 @@
 # Kafka Grid Pulse UK
 
-An event pipeline for Great Britain’s electricity carbon intensity using the [Carbon Intensity API](https://carbonintensity.org.uk/). A Python producer polls the live endpoint, validates half-hour observations and sends them to a real Apache Kafka KRaft broker. A consumer checks each event and updates SQLite before committing its Kafka offset. A CLI reports coverage, the latest observation and the difference between the API’s forecast and actual values where both are available.
+A Linux-containerised streaming system for Great Britain’s [live Carbon Intensity API](https://carbonintensity.org.uk/). The producer, consumer and read-only HTTP service run independently. Apache Kafka combines them with an explicit topic and a durable, replayable event stream.
 
+```text
+Live API → producer → Apache Kafka (KRaft) → consumer → SQLite → HTTP analytics
+                                                    ↳ durable quarantine
 ```
-Live Carbon Intensity API → Python producer → Kafka topic → consumer → SQLite → summary
+
+## Run on Linux or Docker Desktop
+
+```sh
+docker compose up -d --build
+docker compose logs -f producer consumer
+curl -fsS http://127.0.0.1:18765/readyz
+curl -fsS http://127.0.0.1:18765/diagnostics
+curl -fsS 'http://127.0.0.1:18765/window?slots=4&mode=actual'
+docker compose down
 ```
 
-## Run locally
+Kafka and the API are exposed to localhost. Startup waits for Kafka health and topic initialisation before starting the ingestion services. The API serves immediately and returns 503 until data is ready. Docker volumes preserve broker data and SQLite across restarts. For a Python-only client, install `requirements.txt` and run `python pulse.py --help`. The host Kafka endpoint is `localhost:19092`.
 
-Use Python 3.10+ and Docker Compose. Install the Python client in a virtual environment.
+## Algorithms and evaluation
+
+The window endpoint finds the earliest lowest-intensity contiguous block of half-hours in the stored history. A deque holds the current window, with a running sum. This takes **O(n) time** and **O(k) auxiliary space** for a k-slot window. Missing intervals and unavailable actual readings interrupt a window. A deterministic test compares the implementation with exhaustive search across 400 generated cases. Forecast mode examines stored forecasts and remains retrospective.
+
+Diagnostics distinguish absent intervals from present intervals whose actuals are unknown. Forecast errors use only paired readings and expose MAE, signed bias and the largest absolute miss. The values compare the latest stored forecasts with actuals. A forecast benchmark with fixed prediction lead time would need immutable forecast vintages. The project does not claim savings or live operational decisions.
+
+## Failure handling
+
+| Failure | Behaviour |
+| --- | --- |
+| HTTP timeout, upstream error or invalid response | Producer logs the failed cycle and retries after 60 seconds. Existing data remain usable and the API reports ingestion age. |
+| Kafka delivery failure | Producer waits for acknowledgements and reports delivery failures. Polling lookback picks up recent intervals on recovery. |
+| Replayed or out-of-order record | SQLite upsert by interval start prevents duplicate rows. Older events cannot overwrite newer values. A newer null actual cannot erase a known value. |
+| Malformed Kafka record | Persist topic, partition, offset, error type and payload checksum in quarantine before committing its offset. Subsequent records can still be processed. |
+| SQLite write failure | Propagate the error before recording the Kafka offset. The restarted consumer can replay the record. |
+| Missing or stale database | Liveness stays available. Readiness returns 503 when the database is unavailable, empty or more than five minutes out of date. |
+| Invalid query | The API responds with HTTP 400 and valid options. |
+
+This is a single-broker, single-writer development deployment. Consumers for different sinks need distinct groups. Kafka offsets are committed after SQLite writes, providing at-least-once delivery and idempotent storage.
+
+## Tests and evidence
 
 ```sh
 python -m pip install -r requirements.txt
-docker compose up -d
-python pulse.py init
-python pulse.py produce --once --lookback-hours 24
-python pulse.py consume --once
-python pulse.py summary
 python -m unittest -v
 ```
 
-If topic creation races broker startup, retry `init` once the broker is ready. The one-shot consumer exits after ten idle seconds. For continuous operation, run `python pulse.py produce` and `python pulse.py consume` in separate terminals. The producer polls every minute, with a two-hour rolling lookback by default to catch late observations and upstream revisions. Use `--lookback-hours 0` to poll the current interval, or 24 for broader catch-up.
+The initial live run delivered 49 records, 47 with observed values, and replay produced the same database summary. [Initial smoke test](evidence/live-smoke-2026-12-01.json)
 
-## Delivery and data quality
+### Resilience and forecast-error audit
 
-- Kafka topic `gb.carbon.intensity.v1` uses three partitions and UTC interval start keys. The broker is single-node and binds only to localhost.
-- The producer uses Kafka idempotence and waits for delivery acknowledgements. Live HTTP or publish errors surface in one-shot mode and are logged before retrying in continuous mode.
-- SQLite upserts by interval start. Replays do not add duplicate rows, older events cannot overwrite newer values, and a later missing actual cannot erase a recorded one. Kafka offsets commit after the database transaction. This provides at-least-once consumption with idempotent storage.
-- A malformed event stops consumption with its partition and offset recorded. The offset is left uncommitted for operator review. Use one consumer group per independent sink. When rebuilding an empty database, use a new group to replay retained events.
-- The API returns point-in-time forecasts and observations separately. The summary’s MAE uses the latest stored forecast for each interval. It is an operational comparison, not a fixed-lead-time historical forecast backtest.
+On 8 December 2026 UTC, the live integration check delivered 49 half-hour intervals, with zero gaps and two missing actual values. Across 47 forecast–actual pairs, mean absolute error was 4.36 gCO₂/kWh, and signed bias was +1.55 gCO₂/kWh. The largest miss was an 18 gCO₂/kWh underprediction at 04:00 UTC on 7 December. The lowest measured two-hour window averaged 213 gCO₂/kWh, starting at 11:30 UTC.
 
-## Verified live run
+The test injected one malformed event into an isolated Kafka topic before ingesting live data. The event was quarantined, and replay with a new consumer group left both the valid interval count and quarantine count unchanged. The test also checked invalid input and missing or stale readiness. A separate unit test forces a SQLite write failure and verifies that no Kafka offset is committed.
 
-On 1 December 2026, a 24-hour feed request returned 49 intervals, 47 with actual values. All 49 were delivered through Apache Kafka and committed after SQLite writes. A fresh consumer group replayed all 49 events and produced an identical summary, confirming that replay did not duplicate intervals. See [the aggregate smoke-test output](evidence/live-smoke-2026-12-01.json).
+Run `python verify_live.py` against a local Kafka broker to reproduce the integration checks with the current feed. It creates an isolated test topic. [Recorded results](evidence/live-resilience-2026-12-08.json)
