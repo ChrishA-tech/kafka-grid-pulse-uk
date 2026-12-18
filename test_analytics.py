@@ -42,3 +42,14 @@ class AnalyticsTests(unittest.TestCase):
             self.assertEqual(data['unknown_actuals'], 1)
             self.assertEqual(data['mae_gco2_kwh'], 10)
             self.assertEqual(data['bias_gco2_kwh'], -10)
+
+    def test_invalid_window_inputs_raise(self):
+        rows = [row(0, 100), row(1, 120)]
+        with self.assertRaises(ValueError):
+            best_window(rows, 0)
+        with self.assertRaises(ValueError):
+            best_window(rows, 2, "median")
+        with self.assertRaises(ValueError):
+            best_window([rows[1], rows[0]], 1)
+        with self.assertRaises(ValueError):
+            best_window([rows[0], rows[0]], 1)
