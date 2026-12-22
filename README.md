@@ -51,7 +51,7 @@ The initial live run delivered 49 records, 47 with observed values, and replay p
 
 ### Resilience and forecast-error audit
 
-On 8 December 2026 UTC, the live integration check delivered 49 half-hour intervals, with zero gaps and two missing actual values. Across 47 forecast–actual pairs, mean absolute error was 4.36 gCO₂/kWh, and signed bias was +1.55 gCO₂/kWh. The largest miss was an 18 gCO₂/kWh underprediction at 04:00 UTC on 7 December. The lowest measured two-hour window averaged 213 gCO₂/kWh, starting at 11:30 UTC.
+On 8 December 2026 UTC, the live integration check delivered 49 half-hour intervals, with zero gaps and two missing actual values. Across 47 forecast-actual pairs, mean absolute error was 4.36 gCO₂/kWh, and signed bias was +1.55 gCO₂/kWh. The largest miss was an 18 gCO₂/kWh underprediction at 04:00 UTC on 7 December. The lowest measured two-hour window averaged 213 gCO₂/kWh, starting at 11:30 UTC.
 
 The test injected one malformed event into an isolated Kafka topic before ingesting live data. The event was quarantined, and replay with a new consumer group left both the valid interval count and quarantine count unchanged. The test also checked invalid input and missing or stale readiness. A separate unit test forces a SQLite write failure and verifies that no Kafka offset is committed.
 
